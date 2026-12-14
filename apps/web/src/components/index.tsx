@@ -130,10 +130,38 @@ export function Amount({ value, asset }: { value: string | number; asset?: strin
    Address Display
    ========================================================================== */
 
+/** How long the click-to-copy confirmation stays on screen, as in the topbar badge. */
+export const COPY_FEEDBACK_MS = 1500;
+
+type CopyState = 'idle' | 'copied' | 'failed';
+
 export function Address({ address, len = 12 }: { address: string; len?: number }) {
+  // Copying an address is how operators fill in a payment destination, so the
+  // click has to say whether the clipboard now holds this address or still
+  // holds whatever an earlier copy left there (#446). Two states, not one:
+  // a refused clipboard (insecure context, denied permission) is not a copy.
+  const [copyState, setCopyState] = React.useState<CopyState>('idle');
+  const resetTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => () => {
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+  }, []);
+
   if (!address) return <span className="muted">-</span>;
   const formatted = address.length > len ? `${address.slice(0, len / 2)}…${address.slice(-len / 2)}` : address;
-  const copy = () => navigator.clipboard?.writeText(address);
+  const copy = async () => {
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    try {
+      // Optional chaining used to swallow this: no clipboard API means the
+      // write never happened, and the operator was told nothing.
+      if (!navigator.clipboard) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(address);
+      setCopyState('copied');
+    } catch {
+      setCopyState('failed');
+    }
+    resetTimer.current = setTimeout(() => setCopyState('idle'), COPY_FEEDBACK_MS);
+  };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -142,7 +170,7 @@ export function Address({ address, len = 12 }: { address: string; len?: number }
   };
   return (
     <code
-      className="address"
+      className={`address${copyState === 'idle' ? '' : ` ${copyState}`}`}
       role="button"
       tabIndex={0}
       title={`${address} (click to copy)`}
@@ -151,6 +179,12 @@ export function Address({ address, len = 12 }: { address: string; len?: number }
       onKeyDown={onKey}
     >
       {formatted}
+      <span className="address-feedback" aria-hidden="true">
+        {copyState === 'copied' ? ' ✓' : copyState === 'failed' ? ' ✗' : ''}
+      </span>
+      <span className="sr-only" role="status">
+        {copyState === 'copied' ? 'Address copied' : copyState === 'failed' ? 'Copy failed' : ''}
+      </span>
     </code>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
@@ -11,6 +11,7 @@ import {
   EmptyState,
   Amount,
   Address,
+  COPY_FEEDBACK_MS,
   PageHeader,
   LifecycleTrail,
   DetailCard,
@@ -146,11 +147,11 @@ describe('Shared UI Components', () => {
 
       render(<Address address={sampleAddress} />);
       const elem = screen.getByRole('button', { name: `Copy address ${sampleAddress}` });
-      fireEvent.click(elem);
+      await act(async () => { fireEvent.click(elem); });
       expect(writeTextMock).toHaveBeenCalledWith(sampleAddress);
     });
 
-    it('copies address to clipboard on Enter and Space keypress', () => {
+    it('copies address to clipboard on Enter and Space keypress', async () => {
       const writeTextMock = vi.fn().mockResolvedValue(undefined);
       Object.assign(navigator, {
         clipboard: {
@@ -161,16 +162,68 @@ describe('Shared UI Components', () => {
       render(<Address address={sampleAddress} />);
       const elem = screen.getByRole('button', { name: `Copy address ${sampleAddress}` });
 
-      fireEvent.keyDown(elem, { key: 'Enter' });
+      await act(async () => { fireEvent.keyDown(elem, { key: 'Enter' }); });
       expect(writeTextMock).toHaveBeenCalledWith(sampleAddress);
 
       writeTextMock.mockClear();
-      fireEvent.keyDown(elem, { key: ' ' });
+      await act(async () => { fireEvent.keyDown(elem, { key: ' ' }); });
       expect(writeTextMock).toHaveBeenCalledWith(sampleAddress);
 
       writeTextMock.mockClear();
-      fireEvent.keyDown(elem, { key: 'Escape' });
+      await act(async () => { fireEvent.keyDown(elem, { key: 'Escape' }); });
       expect(writeTextMock).not.toHaveBeenCalled();
+    });
+
+    it('confirms a successful copy and clears the confirmation after the feedback window', async () => {
+      vi.useFakeTimers();
+      try {
+        const writeTextMock = vi.fn().mockResolvedValue(undefined);
+        Object.assign(navigator, { clipboard: { writeText: writeTextMock } });
+
+        render(<Address address={sampleAddress} />);
+        const elem = screen.getByRole('button', { name: `Copy address ${sampleAddress}` });
+        fireEvent.click(elem);
+        await act(async () => { await Promise.resolve(); });
+
+        expect(elem).toHaveClass('copied');
+        expect(elem).toHaveTextContent('✓');
+        expect(screen.getByRole('status')).toHaveTextContent('Address copied');
+        expect(elem).toHaveAttribute('title', `${sampleAddress} (click to copy)`);
+
+        act(() => { vi.advanceTimersByTime(COPY_FEEDBACK_MS); });
+        expect(elem).not.toHaveClass('copied');
+        expect(elem).not.toHaveTextContent('✓');
+        expect(screen.getByRole('status')).toHaveTextContent('');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports a refused clipboard write instead of staying silent', async () => {
+      const writeTextMock = vi.fn().mockRejectedValue(new Error('denied'));
+      Object.assign(navigator, { clipboard: { writeText: writeTextMock } });
+
+      render(<Address address={sampleAddress} />);
+      const elem = screen.getByRole('button', { name: `Copy address ${sampleAddress}` });
+      await act(async () => { fireEvent.click(elem); });
+
+      expect(writeTextMock).toHaveBeenCalledWith(sampleAddress);
+      expect(elem).toHaveClass('failed');
+      expect(elem).not.toHaveClass('copied');
+      expect(elem).toHaveTextContent('✗');
+      expect(screen.getByRole('status')).toHaveTextContent('Copy failed');
+    });
+
+    it('reports a missing clipboard API as a failed copy', async () => {
+      Object.assign(navigator, { clipboard: undefined });
+
+      render(<Address address={sampleAddress} />);
+      const elem = screen.getByRole('button', { name: `Copy address ${sampleAddress}` });
+      await act(async () => { fireEvent.click(elem); });
+
+      expect(elem).toHaveClass('failed');
+      expect(elem).toHaveTextContent('✗');
+      expect(screen.getByRole('status')).toHaveTextContent('Copy failed');
     });
   });
 
