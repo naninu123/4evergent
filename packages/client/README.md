@@ -39,6 +39,7 @@ const ready = await client.healthReady();
 
 // Agents
 const { agents } = await client.listAgents();
+const { agents: paymentAgents } = await client.listAgents({ capability: "payment", limit: 50 });
 const { agent } = await client.createAgent({ displayName: "Treasury agent" });
 const agentDetails = await client.getAgent(agent.id);
 await client.updateAgentStatus(agent.id, "paused");
@@ -87,7 +88,8 @@ const attention = await client.overviewAttention();
 ```
 
 All route arguments are URL-encoded. List methods accept optional `limit` and
-`offset` values where supported by the API.
+`offset` values where supported by the API; `listAgents` also accepts
+`capability`, and `listApprovals` / `listAgentApprovals` also accept `status`.
 
 ## Error handling
 

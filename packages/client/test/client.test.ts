@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError, createClient, type HealthReady, type ReadinessStatus } from "../src/index.ts";
+import { ApiError, createClient, type AgentListOptions, type HealthReady, type ReadinessStatus } from "../src/index.ts";
 
 interface CapturedRequest {
   url: string;
@@ -155,6 +155,19 @@ test("listAgents() exposes pagination fields from the response", async () => {
   assert.equal(result.hasMore, true);
   assert.equal(result.truncated, true);
   assert.equal(result.total, 3);
+});
+
+test("listAgents() forwards capability and limit query parameters", async () => {
+  const { client, calls } = setup(200, { agents: [], hasMore: false, truncated: false, total: 0 });
+  const filterOptions: AgentListOptions = { capability: "payment", limit: 50 };
+  await client.listAgents(filterOptions);
+  await client.listAgents({ capability: "swap:v2" });
+  await client.listAgents({ capability: "payment", limit: 50, offset: 10 });
+
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0]!.url, "https://api.example.test/agents?capability=payment&limit=50");
+  assert.equal(calls[1]!.url, "https://api.example.test/agents?capability=swap%3Av2");
+  assert.equal(calls[2]!.url, "https://api.example.test/agents?capability=payment&limit=50&offset=10");
 });
 
 test("healthReady() issues GET /health/ready and returns typed readiness status", async () => {

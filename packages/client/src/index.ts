@@ -201,6 +201,10 @@ export interface RequestOptions {
   offset?: number;
 }
 
+export interface AgentListOptions extends RequestOptions {
+  capability?: string;
+}
+
 export interface ApprovalListOptions extends RequestOptions {
   status?: string;
 }
@@ -266,18 +270,23 @@ export class Client {
     return this.request<{ agent: Agent }>("/agents", { method: "POST", body: JSON.stringify(body) });
   }
 
-  listAgents(options: RequestOptions = {}): Promise<{
+  listAgents(options: AgentListOptions = {}): Promise<{
     agents: AgentSummary[];
     hasMore: boolean;
     truncated: boolean;
     total: number;
   }> {
+    const params = new URLSearchParams();
+    if (options.capability !== undefined) params.set("capability", options.capability);
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.offset !== undefined) params.set("offset", String(options.offset));
+    const query = params.toString();
     return this.request<{
       agents: AgentSummary[];
       hasMore: boolean;
       truncated: boolean;
       total: number;
-    }>(withPagination("/agents", options));
+    }>(`/agents${query ? `?${query}` : ""}`);
   }
 
   getAgent(agentId: string): Promise<AgentDetails> {
