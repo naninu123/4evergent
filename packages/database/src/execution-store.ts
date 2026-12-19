@@ -543,7 +543,7 @@ export class SQLiteExecutionStore implements ExecutionStore {
     if (!Number.isInteger(limit) || limit <= 0) return 0;
     const valid = (value: string | null) => value === null || Number.isFinite(Date.parse(value));
     if (!valid(cutoff) || !valid(deadLetterCutoff) || (cutoff === null && deadLetterCutoff === null)) return 0;
-    const clauses: string[] = []; const params: unknown[] = [];
+    const clauses: string[] = []; const params: string[] = [];
     if (cutoff !== null) { clauses.push("status IN ('submitted', 'confirmed', 'failed', 'cancelled') AND COALESCE(completed_at, updated_at) < ?"); params.push(cutoff); }
     if (deadLetterCutoff !== null) { clauses.push("status = 'dead_letter' AND COALESCE(completed_at, updated_at) < ?"); params.push(deadLetterCutoff); }
     const result = this.db.prepare("DELETE FROM executions WHERE rowid IN (SELECT rowid FROM executions WHERE (" + clauses.join(") OR (") + ") ORDER BY COALESCE(completed_at, updated_at) ASC LIMIT ?)").run(...params, limit);

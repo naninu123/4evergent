@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames, resolveAgentName } from '../agentNames';
@@ -24,10 +24,23 @@ export default function ActivityDetail() {
   const navigate = useNavigate();
   const [activity, setActivity] = useState<ActivityRecord | null>(null);
   const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
+  const [executionsError, setExecutionsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const agentNames = useAgentNames();
+
+  const loadExecutions = useCallback(() => {
+    if (!agentId || !activityId) return;
+    setExecutionsError(null);
+    api.listAgentExecutions(agentId)
+      .then((r2) => {
+        setExecutions(r2.executions.filter((e: ExecutionRecord) => e.activityId === activityId));
+      })
+      .catch((e: any) => {
+        setExecutionsError(describeApiError(e, 'Failed to load related executions'));
+      });
+  }, [agentId, activityId]);
 
   useEffect(() => {
     if (!agentId || !activityId) return;
@@ -39,9 +52,7 @@ export default function ActivityDetail() {
         if (cancelled) return;
         setActivity(r.activity);
         if (r.activity) {
-          api.listAgentExecutions(agentId)
-            .then((r2) => setExecutions(r2.executions.filter((e: ExecutionRecord) => e.activityId === activityId)))
-            .catch(() => {});
+          loadExecutions();
         }
       })
       .catch((e: any) => {
@@ -51,7 +62,7 @@ export default function ActivityDetail() {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [agentId, activityId, reloadKey]);
+  }, [agentId, activityId, reloadKey, loadExecutions]);
 
   const retry = () => setReloadKey((k) => k + 1);
 
@@ -145,7 +156,17 @@ export default function ActivityDetail() {
         </Section>
       )}
 
-      {executions.length > 0 && (
+      {executionsError ? (
+        <Section title="Related Executions">
+          <EmptyState
+            title="Failed to load related executions"
+            message={executionsError}
+            error={true}
+            actionLabel="Retry"
+            onAction={loadExecutions}
+          />
+        </Section>
+      ) : executions.length > 0 && (
         <Section title={`Related Executions (${executions.length})`}>
           <table className="table">
             <thead>

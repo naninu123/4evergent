@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import ActivityDetail from '../ActivityDetail';
@@ -125,6 +125,30 @@ describe('ActivityDetail', () => {
     });
     const current = container.querySelector('.lifecycle-step.current');
     expect(current).toHaveTextContent('Confirmation');
+  });
+
+  it('renders inline error and retry when related executions fail to load', async () => {
+    mockApi.activityDetail.mockResolvedValue({ activity: makeActivity() });
+    mockApi.listAgentExecutions.mockRejectedValueOnce(new Error('Executions unavailable'));
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('Failed to load related executions')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Executions unavailable')).toBeInTheDocument();
+    // Activity detail itself remains visible
+    expect(screen.getByText('act-1')).toBeInTheDocument();
+
+    mockApi.listAgentExecutions.mockResolvedValueOnce({
+      executions: [{ id: 'exec-12345678', activityId: 'act-1', status: 'confirmed', createdAt: '2026-01-01T00:00:00Z' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Related Executions (1)')).toBeInTheDocument();
+    });
+    expect(mockApi.listAgentExecutions).toHaveBeenCalledTimes(2);
+    expect(mockApi.activityDetail).toHaveBeenCalledTimes(1);
   });
 
   it('renders simulation fee in XLM alongside stroops', async () => {

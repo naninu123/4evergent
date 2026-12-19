@@ -621,7 +621,7 @@ export function ApproveConfirmationModal({
   onConfirm,
 }: {
   approval: ApprovalRecord;
-  agentNames: Map<string, string>;
+  agentNames: Record<string, string>;
   confirming?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
