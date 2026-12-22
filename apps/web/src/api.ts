@@ -95,6 +95,7 @@ import type {
   ApprovalRecord,
   SubmitPaymentIntent,
   SubmitTrustlineIntent,
+  ContractCallIntent,
   AccountSettingsIntent,
   ScheduleRecord,
   ExecutionRecord,
@@ -236,6 +237,15 @@ export const api = {
     return request<IntentResponse>(`/agents/${encodeURIComponent(agentId)}/intents`, {
       method: 'POST',
       body: JSON.stringify({ ...intent, type: 'trustline' }),
+      ...(trimmedKey ? { headers: { 'Idempotency-Key': trimmedKey } } : {}),
+    });
+  },
+
+  submitContractCall: (agentId: string, intent: ContractCallIntent, idempotencyKey?: string) => {
+    const trimmedKey = idempotencyKey?.trim();
+    return request<IntentResponse>(`/agents/${encodeURIComponent(agentId)}/intents`, {
+      method: 'POST',
+      body: JSON.stringify({ ...intent, type: 'contract_call' }),
       ...(trimmedKey ? { headers: { 'Idempotency-Key': trimmedKey } } : {}),
     });
   },

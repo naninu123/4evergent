@@ -240,5 +240,5 @@ No live Stellar testnet calls were executed during Phase 2 and Phase 3 implement
 
 - **Frontend trust boundary**: The dashboard never receives private keys, seeds, secrets, or raw XDR. All policy evaluation, signing, and submission remain server-side.
 - **Approval ownership**: Approve/reject endpoints are authenticated and owner-scoped (request-scoped authentication via `Authorization` header; `canApprove`/`canReject` verify the caller owns the agent). Detailed in Phase 28 (request-scoped auth).
-- **Intent submission**: The Submit page supports XLM payment and trustline intents (Phase 12). No UI for contract_call, account_settings, or raw XDR.
+- **Intent submission**: The Submit page supports payment, trustline, contract_call and account_settings intents. contract_call intents are recorded but never executed: policy denies them by default, the page shows the denial reason, and a success banner says no contract was executed. No UI for raw XDR.
 - **Frontend does NOT bypass the approval state machine** — Approve/Reject buttons call the same backend endpoints that enforce transitions.
