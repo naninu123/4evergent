@@ -472,6 +472,56 @@ for (const harness of harnesses) {
     assert.deepEqual((await store.listByAgent("agent-a", 3, 0)).map((r) => r.id), ["e4", "e3", "e2"]);
   });
 
+  test(`${harness.name}: listByStatus filters by owner and status in the query, newest-first`, async () => {
+    const store = harness.create();
+    // 6 failed rows for owner-a, buried behind 10 newer queued rows.
+    for (let i = 0; i < 6; i++) {
+      await store.record(
+        makeRecord({ id: `f${i}`, status: "failed", updatedAt: `2026-01-01T00:00:0${i}.000Z` })
+      );
+    }
+    for (let i = 0; i < 10; i++) {
+      await store.record(
+        makeRecord({ id: `q${i}`, status: "queued", updatedAt: `2026-01-01T00:01:${String(i).padStart(2, "0")}.000Z` })
+      );
+    }
+    await store.record(
+      makeRecord({ id: "other-owner-failed", ownerId: "owner-b", agentId: "agent-b", status: "failed", updatedAt: "2026-01-01T00:09:00.000Z" })
+    );
+
+    assert.deepEqual((await store.listByStatus("owner-a", "failed", 4, 0)).map((r) => r.id), ["f5", "f4", "f3", "f2"]);
+    assert.deepEqual((await store.listByStatus("owner-a", "failed", 4, 4)).map((r) => r.id), ["f1", "f0"]);
+    assert.deepEqual((await store.listByStatus("owner-b", "failed")).map((r) => r.id), ["other-owner-failed"]);
+    assert.deepEqual(await store.listByStatus("owner-a", "dead_letter"), []);
+    assert.deepEqual(await store.listByStatus("nobody", "failed"), []);
+  });
+
+  test(`${harness.name}: listByAgentStatus filters by agent and status in the query, newest-first`, async () => {
+    const store = harness.create();
+    for (let i = 0; i < 3; i++) {
+      await store.record(
+        makeRecord({ id: `a-dl${i}`, agentId: "agent-a", status: "dead_letter", updatedAt: `2026-01-01T00:00:0${i}.000Z` })
+      );
+    }
+    await store.record(makeRecord({ id: "a-q", agentId: "agent-a", status: "queued", updatedAt: "2026-01-01T00:05:00.000Z" }));
+    await store.record(makeRecord({ id: "b-dl", agentId: "agent-b", status: "dead_letter", updatedAt: "2026-01-01T00:06:00.000Z" }));
+
+    assert.deepEqual((await store.listByAgentStatus("agent-a", "dead_letter")).map((r) => r.id), ["a-dl2", "a-dl1", "a-dl0"]);
+    assert.deepEqual((await store.listByAgentStatus("agent-a", "dead_letter", 2, 1)).map((r) => r.id), ["a-dl1", "a-dl0"]);
+    assert.deepEqual((await store.listByAgentStatus("agent-b", "dead_letter")).map((r) => r.id), ["b-dl"]);
+    assert.deepEqual(await store.listByAgentStatus("agent-a", "cancelled"), []);
+  });
+
+  test(`${harness.name}: listByStatus reflects status transitions`, async () => {
+    const store = harness.create();
+    await store.record(makeRecord({ id: "moving", status: "queued" }));
+    assert.deepEqual((await store.listByStatus("owner-a", "queued")).map((r) => r.id), ["moving"]);
+
+    await store.update("moving", { status: "failed" });
+    assert.deepEqual(await store.listByStatus("owner-a", "queued"), []);
+    assert.deepEqual((await store.listByStatus("owner-a", "failed")).map((r) => r.id), ["moving"]);
+  });
+
   test(`${harness.name}: delete reports whether a row was removed`, async () => {
     const store = harness.create();
     const record = makeRecord();
@@ -639,4 +689,13 @@ test("retention sweep removes only terminal executions and retains dead letters 
     assert.equal(await store.get("dead_letter"), null);
   }
   memory.close?.(); sqlite.close?.();
+});
+
+test("EXECUTION_STATUSES lists every ExecutionStatus exactly once", async () => {
+  const { EXECUTION_STATUSES } = await import("../src/execution-types.js");
+  assert.equal(new Set(EXECUTION_STATUSES).size, EXECUTION_STATUSES.length);
+  // ExecutionStatus is derived from this list, so it cannot drift from the enum.
+  const all: readonly ExecutionStatus[] = EXECUTION_STATUSES;
+  assert.ok(all.includes("dead_letter"));
+  assert.ok(all.includes("requires_approval"));
 });

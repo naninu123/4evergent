@@ -1698,6 +1698,25 @@
               "default": 0
             },
             "description": "Pagination offset. Clamped to 0-10000."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "executing",
+                "submitted",
+                "confirmed",
+                "failed",
+                "dead_letter",
+                "cancelled",
+                "requires_approval"
+              ]
+            },
+            "description": "Filter to one execution status. Applied in the store query before limit/offset. Unknown values return 400 VALIDATION_ERROR."
           }
         ],
         "responses": {
@@ -1769,6 +1788,25 @@
               "default": 0
             },
             "description": "Pagination offset. Clamped to 0-10000."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "executing",
+                "submitted",
+                "confirmed",
+                "failed",
+                "dead_letter",
+                "cancelled",
+                "requires_approval"
+              ]
+            },
+            "description": "Filter to one execution status. Applied in the store query before limit/offset. Unknown values return 400 VALIDATION_ERROR."
           }
         ],
         "responses": {

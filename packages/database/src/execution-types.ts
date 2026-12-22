@@ -11,15 +11,19 @@ import type { AgentIntent, PolicyDecision, SimulationResult } from "@4evergent/s
  *   dead_letter → exhausted retries / permanent failure
  *   cancelled   → stopped by operator (terminal, not retried)
  */
-export type ExecutionStatus =
-  | "queued"
-  | "executing"
-  | "submitted"
-  | "confirmed"
-  | "failed"
-  | "dead_letter"
-  | "cancelled"
-  | "requires_approval";
+export const EXECUTION_STATUSES = [
+  "queued",
+  "executing",
+  "submitted",
+  "confirmed",
+  "failed",
+  "dead_letter",
+  "cancelled",
+  "requires_approval",
+] as const;
+
+/** Single source of truth for execution statuses: derived from EXECUTION_STATUSES. */
+export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
 
 export interface ExecutionRecord {
   id: string;
@@ -91,6 +95,10 @@ export interface ExecutionStore {
   listDue(before: string, limit?: number): Promise<ExecutionRecord[]>;
   listByOwner(ownerId: string, limit?: number, offset?: number): Promise<ExecutionRecord[]>;
   listByAgent(agentId: string, limit?: number, offset?: number): Promise<ExecutionRecord[]>;
+  /** Owner-scoped executions in one status, newest-first. Filtering happens in the query. */
+  listByStatus(ownerId: string, status: ExecutionStatus, limit?: number, offset?: number): Promise<ExecutionRecord[]>;
+  /** Agent-scoped executions in one status, newest-first. Filtering happens in the query. */
+  listByAgentStatus(agentId: string, status: ExecutionStatus, limit?: number, offset?: number): Promise<ExecutionRecord[]>;
   listStuckExecuting(limit?: number): Promise<ExecutionRecord[]>;
   listSubmitted(limit?: number): Promise<ExecutionRecord[]>;
   /** Count executions grouped by status for an owner. */
