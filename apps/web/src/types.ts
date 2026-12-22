@@ -19,6 +19,7 @@ export type {
   SimulationResult,
   PaymentIntent as SubmitPaymentIntent,
   TrustlineIntent as SubmitTrustlineIntent,
+  ContractCallIntent,
   AccountSettingsIntent,
 } from '@4evergent/shared';
 

@@ -3,9 +3,10 @@ import { test, expect, describe, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '../../api';
 
-const { mockSubmitPayment, mockSubmitTrustline, mockSubmitAccountSettings, mockListAllAgents } = vi.hoisted(() => ({
+const { mockSubmitPayment, mockSubmitTrustline, mockSubmitContractCall, mockSubmitAccountSettings, mockListAllAgents } = vi.hoisted(() => ({
   mockSubmitPayment: vi.fn(),
   mockSubmitTrustline: vi.fn(),
+  mockSubmitContractCall: vi.fn(),
   mockSubmitAccountSettings: vi.fn(),
   mockListAllAgents: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock('../../api', async (importOriginal) => {
       listAllAgents: mockListAllAgents,
       submitPayment: mockSubmitPayment,
       submitTrustline: mockSubmitTrustline,
+      submitContractCall: mockSubmitContractCall,
       submitAccountSettings: mockSubmitAccountSettings,
     },
   };
@@ -588,5 +590,163 @@ describe('Submit', () => {
       'href',
       '/agents/agent-1/activity/act-denied-1',
     );
+  });
+
+  describe('contract_call intent', () => {
+    async function fillContractCall(args: string) {
+      renderSubmit();
+      await waitFor(() => {
+        expect(screen.getByLabelText('Agent')).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByLabelText('Intent Type'), { target: { value: 'contract_call' } });
+      fireEvent.change(screen.getByLabelText('Contract ID'), { target: { value: '  CABCDEFCONTRACT  ' } });
+      fireEvent.change(screen.getByLabelText('Function'), { target: { value: 'transfer' } });
+      fireEvent.change(screen.getByLabelText('Arguments (JSON array)'), { target: { value: args } });
+      fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Call the contract' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Intent' }));
+    }
+
+    test('submits contract_call intent with parsed args and links to its activity', async () => {
+      mockSubmitContractCall.mockResolvedValue({
+        activityId: 'act-cc-1',
+        agentId: 'agent-1',
+        status: 'pending_approval',
+        approvalId: 'appr-cc-1',
+      });
+
+      await fillContractCall('["GABC", 42, {"k": true}]');
+
+      await waitFor(() => {
+        expect(mockSubmitContractCall).toHaveBeenCalledWith(
+          'agent-1',
+          {
+            type: 'contract_call',
+            contractId: 'CABCDEFCONTRACT',
+            function: 'transfer',
+            args: ['GABC', 42, { k: true }],
+            reason: 'Call the contract',
+          },
+          expect.any(String),
+        );
+      });
+
+      expect(screen.getByRole('status')).toHaveTextContent('Activity: act-cc-1');
+      expect(screen.getByTestId('contract-call-note')).toHaveTextContent('no contract was executed');
+      expect(screen.getByText('View activity').closest('a')).toHaveAttribute(
+        'href',
+        '/agents/agent-1/activity/act-cc-1',
+      );
+    });
+
+    test('sends an empty args array when args are left blank', async () => {
+      mockSubmitContractCall.mockResolvedValue({ activityId: 'act-cc-2', agentId: 'agent-1', status: 'submitted' });
+
+      await fillContractCall('   ');
+
+      await waitFor(() => {
+        expect(mockSubmitContractCall).toHaveBeenCalledWith(
+          'agent-1',
+          expect.objectContaining({ args: [] }),
+          expect.any(String),
+        );
+      });
+    });
+
+    test('rejects invalid JSON args client-side', async () => {
+      await fillContractCall('["unterminated"');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('contract-args-error')).toHaveTextContent('Arguments must be valid JSON');
+      });
+      expect(mockSubmitContractCall).not.toHaveBeenCalled();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    test('rejects JSON args that are not an array client-side', async () => {
+      await fillContractCall('{"a": 1}');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('contract-args-error')).toHaveTextContent('Arguments must be a JSON array');
+      });
+      expect(mockSubmitContractCall).not.toHaveBeenCalled();
+    });
+
+    test('requires contract ID and function', async () => {
+      renderSubmit();
+      await waitFor(() => {
+        expect(screen.getByLabelText('Agent')).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByLabelText('Intent Type'), { target: { value: 'contract_call' } });
+      fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Call the contract' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Submit Intent' }));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('contract-id-error')).toHaveTextContent('Contract ID is required');
+      });
+      expect(screen.getByTestId('contract-function-error')).toHaveTextContent('Function name is required');
+      expect(mockSubmitContractCall).not.toHaveBeenCalled();
+    });
+
+    test('surfaces a policy denial with its reason and no success banner', async () => {
+      mockSubmitContractCall.mockRejectedValue(
+        new ApiError(403, 'Policy denied', 'POLICY_DENIED', undefined, {
+          activityId: 'act-cc-denied',
+          agentId: 'agent-1',
+          status: 'denied',
+          policyDecision: {
+            result: 'deny',
+            reason: 'contract_call is not allowed for this agent',
+            rule: 'txTypeRestrictions',
+          },
+        }),
+      );
+
+      await fillContractCall('[]');
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('contract_call is not allowed for this agent');
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('Activity: act-cc-denied');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Intent submitted/)).not.toBeInTheDocument();
+      expect(screen.getByText('View activity').closest('a')).toHaveAttribute(
+        'href',
+        '/agents/agent-1/activity/act-cc-denied',
+      );
+    });
+
+    test('treats a 2xx replay of a denied record as a denial, not a success', async () => {
+      mockSubmitContractCall.mockResolvedValue({
+        activityId: 'act-cc-replay',
+        agentId: 'agent-1',
+        status: 'denied',
+        policyDecision: { result: 'deny', reason: 'contract_call denied by default', rule: 'txTypeRestrictions' },
+        error: null,
+      });
+
+      await fillContractCall('[]');
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('contract_call denied by default');
+      });
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    test('shows a non-policy server error without a success banner', async () => {
+      mockSubmitContractCall.mockRejectedValue(
+        new ApiError(400, 'contract_call.function is required', 'VALIDATION_ERROR', undefined, {
+          code: 'VALIDATION_ERROR',
+          error: 'contract_call.function is required',
+        }),
+      );
+
+      await fillContractCall('[]');
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+      });
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(mockSubmitContractCall).toHaveBeenCalledTimes(1);
+    });
   });
 });
