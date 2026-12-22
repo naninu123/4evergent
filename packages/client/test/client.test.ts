@@ -85,6 +85,8 @@ test("every documented client route uses the expected method and path", async ()
     { call: () => client.disableSchedule("a", "s1"), method: "POST", path: "/agents/a/schedules/s1/disable" },
     { call: () => client.listExecutions({ limit: 10, offset: 2 }), method: "GET", path: "/executions?limit=10&offset=2" },
     { call: () => client.listAgentExecutions("a", { limit: 8, offset: 4 }), method: "GET", path: "/agents/a/executions?limit=8&offset=4" },
+    { call: () => client.listExecutions({ status: "failed", limit: 50, offset: 50 }), method: "GET", path: "/executions?status=failed&limit=50&offset=50" },
+    { call: () => client.listAgentExecutions("a", { status: "dead_letter", limit: 8 }), method: "GET", path: "/agents/a/executions?status=dead_letter&limit=8" },
     { call: () => client.getExecution("ex1"), method: "GET", path: "/executions/ex1" },
     { call: () => client.retryExecution("ex1"), method: "POST", path: "/executions/ex1/retry" },
     { call: () => client.cancelExecution("ex1"), method: "POST", path: "/executions/ex1/cancel" },
@@ -254,3 +256,58 @@ test("204 responses resolve undefined and a tokenless client sends no Authorizat
   assert.equal(calls[0]!.method, "DELETE");
   assert.equal(calls[0]!.headers.get("Authorization"), null);
 });
+
+test("listExecutions({ status }) pages only through the server-filtered set (#269)", async () => {
+  // Fake server: 130 executions, newest-first; 70 failed interleaved with others.
+  const statuses: ExecutionStatus[] = ["failed", "confirmed"];
+  const all = Array.from({ length: 130 }, (_, i) => ({
+    id: `ex${i}`,
+    status: i % 13 < 7 ? statuses[0]! : statuses[1]!,
+  }));
+  const failedTotal = all.filter((e) => e.status === "failed").length;
+  assert.ok(failedTotal > 50, "fixture needs more than one page of failed executions");
+
+  const urls: string[] = [];
+  const client = createClient({
+    baseUrl: "https://api.example.test",
+    fetch: async (input) => {
+      const url = new URL(String(input));
+      urls.push(url.pathname + url.search);
+      const status = url.searchParams.get("status");
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const rows = status ? all.filter((e) => e.status === status) : all;
+      const page = rows.slice(offset, offset + limit);
+      return new Response(JSON.stringify({ executions: page, hasMore: offset + limit < rows.length }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  });
+
+  const seen: string[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await client.listExecutions({ status: "failed", limit: 50, offset });
+    for (const e of page.executions) {
+      assert.equal(e.status, "failed");
+      seen.push(e.id);
+    }
+    offset += page.executions.length;
+    if (!page.hasMore) break;
+  }
+
+  assert.equal(seen.length, failedTotal);
+  assert.equal(new Set(seen).size, failedTotal, "no duplicates across pages");
+  assert.deepEqual(urls, [
+    "/executions?status=failed&limit=50&offset=0",
+    `/executions?status=failed&limit=50&offset=50`,
+  ]);
+});
+
+test("listExecutions() without status sends no status parameter", async () => {
+  const { client, calls } = setup(200, { executions: [], hasMore: false });
+  await client.listExecutions({ limit: 50, offset: 0 });
+  assert.equal(calls[0]!.url, "https://api.example.test/executions?limit=50&offset=0");
+});
+

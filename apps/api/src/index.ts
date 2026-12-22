@@ -59,6 +59,7 @@ import {
   type ActivityRecord,
   type PolicyConfigStore,
   createActivity,
+  EXECUTION_STATUSES,
   isOffsetAtCeiling,
   getSharedConnection,
   getSchemaVersion,
@@ -2090,7 +2091,11 @@ export async function createApiServer(options: ServerOptions) {
     const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
     if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
     const { limit, offset } = pagination;
-    const all = await executionStore.listByAgent(agentId, limit + 1, offset);
+    const statusFilter = parseStatusFilter(urlObj.searchParams.get("status"), EXECUTION_STATUSES);
+    if (!statusFilter.ok) return apiError(res, "VALIDATION_ERROR", { message: statusFilter.error });
+    const all = statusFilter.status
+      ? await executionStore.listByAgentStatus(agentId, statusFilter.status, limit + 1, offset)
+      : await executionStore.listByAgent(agentId, limit + 1, offset);
     const executions = all.slice(0, limit);
     for (const e of executions) {
       await syncExecutionApprovalExpiry(e);
@@ -2168,7 +2173,11 @@ export async function createApiServer(options: ServerOptions) {
     const pagination = parsePaginationQuery(urlObj.searchParams, { max: 100 });
     if (!pagination.ok) return apiError(res, "VALIDATION_ERROR", { message: pagination.error });
     const { limit, offset } = pagination;
-    const all = await executionStore.listByOwner(ctx.ownerId!, limit + 1, offset);
+    const statusFilter = parseStatusFilter(urlObj.searchParams.get("status"), EXECUTION_STATUSES);
+    if (!statusFilter.ok) return apiError(res, "VALIDATION_ERROR", { message: statusFilter.error });
+    const all = statusFilter.status
+      ? await executionStore.listByStatus(ctx.ownerId!, statusFilter.status, limit + 1, offset)
+      : await executionStore.listByOwner(ctx.ownerId!, limit + 1, offset);
     const executions = all.slice(0, limit);
     for (const e of executions) {
       await syncExecutionApprovalExpiry(e);

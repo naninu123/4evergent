@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAgentNames } from '../agentNames';
@@ -59,6 +59,9 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const agentNames = useAgentNames();
+  // Bumped on every filter change so an in-flight "Load more" for the previous
+  // filter cannot append its rows to the new filter's list.
+  const filterGeneration = useRef(0);
 
   const {
     data: queue,
@@ -78,29 +81,51 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
     reload: retry,
   } = useApiResource<ExecutionRecord[]>(
     async () => {
-      const r = await api.listAllExecutions(PAGE_SIZE, 0);
+      // Status filtering is server-side (#269): each filter starts again at offset 0,
+      // and hasMore / the item count describe the filtered set.
+      const r = filter === 'all'
+        ? await api.listAllExecutions(PAGE_SIZE, 0)
+        : await api.listAllExecutions(PAGE_SIZE, 0, filter);
       setHasMore(r.hasMore);
       setNextOffset(r.executions.length);
       setLoadMoreError(null);
       return r.executions;
     },
-    [],
+    [filter],
     { errorFallback: 'Failed to load executions' },
   );
 
+  const changeFilter = (next: StatusFilter) => {
+    if (next === filter) return;
+    filterGeneration.current += 1;
+    setHasMore(false);
+    setNextOffset(0);
+    setLoadMoreError(null);
+    setLoadingMore(false);
+    setFilter(next);
+  };
+
   const loadMore = () => {
+    const generation = filterGeneration.current;
     setLoadingMore(true);
-    api.listAllExecutions(PAGE_SIZE, nextOffset)
+    const request = filter === 'all'
+      ? api.listAllExecutions(PAGE_SIZE, nextOffset)
+      : api.listAllExecutions(PAGE_SIZE, nextOffset, filter);
+    request
       .then((r) => {
+        if (generation !== filterGeneration.current) return;
         setExecutions((prev) => (prev ?? []).concat(r.executions));
         setHasMore(r.hasMore);
         setNextOffset((prev) => prev + r.executions.length);
         setLoadMoreError(null);
       })
       .catch((e: unknown) => {
+        if (generation !== filterGeneration.current) return;
         setLoadMoreError(describeApiError(e, 'Failed to load more executions'));
       })
-      .finally(() => setLoadingMore(false));
+      .finally(() => {
+        if (generation === filterGeneration.current) setLoadingMore(false);
+      });
   };
 
   const retryLoadMore = () => {
@@ -108,13 +133,12 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
     loadMore();
   };
 
-  if (loading) return <Skeleton label="Loading executions..." />;
-  if (error) return <EmptyState title="Failed to load executions" message={error} error={true} actionLabel="Retry" onAction={retry} />;
+  // First load: same full-page states as before. After that, the filter bar stays
+  // mounted and only the list area shows loading / error for a filter change.
+  const firstLoad = executions === null;
+  if (firstLoad && loading) return <Skeleton label="Loading executions..." />;
+  if (firstLoad && error) return <EmptyState title="Failed to load executions" message={error} error={true} actionLabel="Retry" onAction={retry} />;
   if (executions === null) return <Skeleton label="Loading executions..." />;
-
-  const filtered = filter === 'all'
-    ? executions
-    : executions.filter((e) => e.status === filter || (filter === 'failed' && inferRetrying(e)));
 
   return (
     <section>
@@ -143,12 +167,16 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
 
       <div className="filter-bar">
         <label htmlFor="executions-status-filter">Status:</label>
-        <select id="executions-status-filter" value={filter} onChange={(e) => setFilter(e.target.value as StatusFilter)}>
+        <select id="executions-status-filter" value={filter} onChange={(e) => changeFilter(e.target.value as StatusFilter)}>
           {FILTER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       </div>
 
-      {filtered.length === 0 ? (
+      {loading ? (
+        <Skeleton label="Loading executions..." />
+      ) : error ? (
+        <EmptyState title="Failed to load executions" message={error} error={true} actionLabel="Retry" onAction={retry} />
+      ) : executions.length === 0 ? (
         <EmptyState
           title="No executions found"
           message={filter === 'all'
@@ -171,7 +199,7 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
               </tr>
             </thead>
             <tbody>
-              {filtered.map((e) => {
+              {executions.map((e) => {
                 const isRetrying = inferRetrying(e);
                 const statusDisplay = isRetrying ? 'Retrying' : statusLabel(e.status);
                 const statusCls = isRetrying ? 'badge-warn' : statusClass(e.status);
@@ -210,8 +238,10 @@ export default function Executions({ onExecutionClick }: { onExecutionClick?: (i
         </div>
       )}
 
-      <PaginationFooter hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} itemCount={executions.length} />
-      {loadMoreError && <div className="error" role="alert">{loadMoreError} <button className="btn btn-secondary btn-sm" onClick={retryLoadMore}>Retry</button></div>}
+      {!loading && !error && (
+        <PaginationFooter hasMore={hasMore} loadingMore={loadingMore} onLoadMore={loadMore} itemCount={executions.length} />
+      )}
+      {!loading && loadMoreError && <div className="error" role="alert">{loadMoreError} <button className="btn btn-secondary btn-sm" onClick={retryLoadMore}>Retry</button></div>}
     </section>
   );
 }
