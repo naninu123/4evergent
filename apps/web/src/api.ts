@@ -98,6 +98,7 @@ import type {
   AccountSettingsIntent,
   ScheduleRecord,
   ExecutionRecord,
+  ExecutionStatus,
   QueueSummary,
   PolicyRules,
 } from './types';
@@ -257,9 +258,10 @@ export const api = {
 
   // ===== Executions =====
 
-  listAllExecutions: (limit = 50, offset = 0) =>
+  /** `status` is filtered server-side, before limit/offset; omit it for the unfiltered list. */
+  listAllExecutions: (limit = 50, offset = 0, status?: ExecutionStatus) =>
     request<{ executions: ExecutionRecord[]; hasMore: boolean }>(
-      `/executions?limit=${limit}&offset=${offset}`
+      `/executions?limit=${limit}&offset=${offset}${status ? `&status=${encodeURIComponent(status)}` : ''}`
     ),
 
   listActivity: (limit = 50, offset = 0) =>

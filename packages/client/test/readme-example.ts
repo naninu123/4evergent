@@ -51,6 +51,8 @@ export async function readmeExample(): Promise<void> {
 
   // Executions and queue
   const executions = await client.listExecutions({ limit: 20 });
+  // Status is filtered server-side; limit/offset/hasMore apply to the filtered set.
+  const failed = await client.listExecutions({ status: "failed", limit: 50, offset: 0 });
   const queue = await client.queueStatus();
 
   // Dashboard summaries
@@ -65,5 +67,5 @@ export async function readmeExample(): Promise<void> {
     }
   }
 
-  void [health, agents, agentDetails, result, activity, currentPolicy, executions, queue, spending, attention];
+  void [health, agents, agentDetails, result, activity, currentPolicy, executions, failed, queue, spending, attention];
 }
