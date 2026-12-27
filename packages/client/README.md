@@ -79,6 +79,8 @@ await client.pauseSchedule(agent.id, schedule.id);
 
 // Executions and queue
 const executions = await client.listExecutions({ limit: 20 });
+// Status is filtered server-side; limit/offset/hasMore apply to the filtered set.
+const failed = await client.listExecutions({ status: "failed", limit: 50, offset: 0 });
 const queue = await client.queueStatus();
 
 // Dashboard summaries

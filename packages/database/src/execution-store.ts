@@ -72,6 +72,22 @@ export class InMemoryExecutionStore implements ExecutionStore {
       .slice(safeOffset, safeOffset + clampLimit(limit, MAX_LIMIT));
   }
 
+  async listByStatus(ownerId: string, status: ExecutionStatus, limit = MAX_LIMIT, offset = 0): Promise<ExecutionRecord[]> {
+    const safeOffset = clampOffset(offset);
+    return [...this.records.values()]
+      .filter((r) => r.ownerId === ownerId && r.status === status)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(safeOffset, safeOffset + clampLimit(limit, MAX_LIMIT));
+  }
+
+  async listByAgentStatus(agentId: string, status: ExecutionStatus, limit = MAX_LIMIT, offset = 0): Promise<ExecutionRecord[]> {
+    const safeOffset = clampOffset(offset);
+    return [...this.records.values()]
+      .filter((r) => r.agentId === agentId && r.status === status)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(safeOffset, safeOffset + clampLimit(limit, MAX_LIMIT));
+  }
+
   async listStuckExecuting(limit = MAX_LIMIT): Promise<ExecutionRecord[]> {
     return [...this.records.values()]
       .filter((r) => r.status === "executing")
@@ -343,6 +359,8 @@ export class SQLiteExecutionStore implements ExecutionStore {
       CREATE INDEX IF NOT EXISTS idx_executions_owner ON executions(owner_id);
       CREATE INDEX IF NOT EXISTS idx_executions_agent ON executions(agent_id);
       CREATE INDEX IF NOT EXISTS idx_executions_status ON executions(status);
+      CREATE INDEX IF NOT EXISTS idx_executions_owner_status ON executions(owner_id, status, updated_at);
+      CREATE INDEX IF NOT EXISTS idx_executions_agent_status ON executions(agent_id, status, updated_at);
       CREATE INDEX IF NOT EXISTS idx_executions_next_retry ON executions(next_retry_at);
       CREATE INDEX IF NOT EXISTS idx_executions_approval ON executions(approval_id);
       CREATE INDEX IF NOT EXISTS idx_executions_retention ON executions(status, completed_at, updated_at);
@@ -440,6 +458,24 @@ export class SQLiteExecutionStore implements ExecutionStore {
     const rows = this.db
       .prepare("SELECT * FROM executions WHERE agent_id = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?")
       .all(agentId, safeLimit, safeOffset) as unknown as ExecutionRow[];
+    return rows.map(rowToExecutionRecord);
+  }
+
+  async listByStatus(ownerId: string, status: ExecutionStatus, limit = MAX_LIMIT, offset = 0): Promise<ExecutionRecord[]> {
+    const safeLimit = clampLimit(limit, MAX_LIMIT);
+    const safeOffset = clampOffset(offset);
+    const rows = this.db
+      .prepare("SELECT * FROM executions WHERE owner_id = ? AND status = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?")
+      .all(ownerId, status, safeLimit, safeOffset) as unknown as ExecutionRow[];
+    return rows.map(rowToExecutionRecord);
+  }
+
+  async listByAgentStatus(agentId: string, status: ExecutionStatus, limit = MAX_LIMIT, offset = 0): Promise<ExecutionRecord[]> {
+    const safeLimit = clampLimit(limit, MAX_LIMIT);
+    const safeOffset = clampOffset(offset);
+    const rows = this.db
+      .prepare("SELECT * FROM executions WHERE agent_id = ? AND status = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?")
+      .all(agentId, status, safeLimit, safeOffset) as unknown as ExecutionRow[];
     return rows.map(rowToExecutionRecord);
   }
 

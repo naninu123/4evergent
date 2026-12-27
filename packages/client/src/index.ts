@@ -206,12 +206,18 @@ export interface ApprovalListOptions extends RequestOptions {
   status?: string;
 }
 
+/** Options for the execution list endpoints. `status` is filtered server-side, before limit/offset. */
+export interface ExecutionListOptions extends RequestOptions {
+  status?: ExecutionStatus;
+}
+
 export interface SubmitIntentOptions {
   idempotencyKey?: string;
 }
 
-function withPagination(path: string, options: RequestOptions = {}): string {
+function withPagination(path: string, options: RequestOptions & { status?: string } = {}): string {
   const params = new URLSearchParams();
+  if (options.status) params.set("status", options.status);
   if (options.limit !== undefined) params.set("limit", String(options.limit));
   if (options.offset !== undefined) params.set("offset", String(options.offset));
   const query = params.toString();
@@ -416,11 +422,11 @@ export class Client {
     });
   }
 
-  listAgentExecutions(agentId: string, options: RequestOptions = {}): Promise<{ agentId: string; executions: ExecutionRecord[]; hasMore?: boolean }> {
+  listAgentExecutions(agentId: string, options: ExecutionListOptions = {}): Promise<{ agentId: string; executions: ExecutionRecord[]; hasMore?: boolean }> {
     return this.request<{ agentId: string; executions: ExecutionRecord[]; hasMore: boolean }>(withPagination(`/agents/${encodeURIComponent(agentId)}/executions`, options));
   }
 
-  listExecutions(options: RequestOptions = {}): Promise<{ executions: ExecutionRecord[]; hasMore?: boolean }> {
+  listExecutions(options: ExecutionListOptions = {}): Promise<{ executions: ExecutionRecord[]; hasMore?: boolean }> {
     return this.request<{ executions: ExecutionRecord[]; hasMore: boolean }>(withPagination("/executions", options));
   }
 

@@ -665,7 +665,8 @@ on-chain execution (retry, dead-letter, reconciliation).
 ### GET /agents/:id/executions
 
 List executions for an agent (owner-scoped). Query: `?limit=`
-(default 50, clamped 1–100), `?offset=` (default 0, clamped 0–10_000);
+(default 50, clamped 1–100), `?offset=` (default 0, clamped 0–10_000),
+`?status=` (optional, see [Execution status filter](#execution-status-filter));
 non-integer `limit`/`offset` returns `400 VALIDATION_ERROR`.
 Returns `{ "agentId": string, "executions": ExecutionRecord[], "hasMore": boolean }`.
 
@@ -676,10 +677,24 @@ List all executions across every agent owned by the caller.
 Query parameters:
 - `limit` (integer, optional): Maximum number of executions to return (default 50, clamped 1–100).
 - `offset` (integer, optional): Number of executions to skip (default 0, clamped 0–10_000).
+- `status` (string, optional): Return only executions in this status. See [Execution status filter](#execution-status-filter).
 
 Non-integer `limit` or `offset` returns `400 VALIDATION_ERROR`.
 
 Returns `{ "executions": ExecutionRecord[], "hasMore": boolean }`.
+
+### Execution status filter
+
+`GET /executions` and `GET /agents/:id/executions` accept `?status=` with one of:
+
+`queued`, `executing`, `submitted`, `confirmed`, `failed`, `dead_letter`, `cancelled`, `requires_approval`
+
+- Filtering runs in the store query (owner-scoped for `GET /executions`, agent-scoped for `GET /agents/:id/executions`), not over an already-fetched page.
+- `limit`, `offset` and `hasMore` apply to the filtered set.
+- An unknown value returns `400 VALIDATION_ERROR` with a message naming the accepted values, e.g. `invalid status 'not_a_status'; valid values: queued, executing, ...`. The parameter is never silently ignored.
+- Without `?status=` the response is unchanged.
+
+The accepted list is `EXECUTION_STATUSES` in `packages/database/src/execution-types.ts`, from which the `ExecutionStatus` type is derived.
 
 ### GET /executions/:id
 
