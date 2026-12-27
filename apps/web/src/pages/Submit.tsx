@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { describeApiError } from '../apiErrors';
 import { useApiResource } from '../useApiResource';
-import type { AccountSettingsIntent, SubmitPaymentIntent } from '../types';
+import type { AccountSettingsIntent, ContractCallIntent, SubmitPaymentIntent } from '../types';
 import {
   isValidStellarAddress,
   validateAssetCodeField,
@@ -15,6 +15,7 @@ interface SubmitResult {
   activityId: string;
   approvalId?: string;
   status: string;
+  intentType?: IntentKind;
 }
 
 interface SubmitFailure {
@@ -35,7 +36,16 @@ interface SubmitFieldErrors {
   trustlineAssetCode?: string;
   trustlineIssuer?: string;
   settingValue?: string;
+  contractId?: string;
+  contractFunction?: string;
+  contractArgs?: string;
 }
+
+type IntentKind = 'payment' | 'trustline' | 'contract_call' | 'account_settings';
+
+// Activity statuses that mean the intent did not go through, even when the
+// server answers 2xx (e.g. an idempotent replay of a denied record).
+const NON_SUCCESS_STATUSES = new Set(['denied', 'failed', 'rejected']);
 
 const ACCOUNT_SETTING_OPTIONS = [
   'home_domain',
@@ -49,7 +59,7 @@ type AccountSettingOption = (typeof ACCOUNT_SETTING_OPTIONS)[number];
 
 export default function Submit() {
   const [selectedAgent, setSelectedAgent] = useState('');
-  const [intentType, setIntentType] = useState<'payment' | 'trustline' | 'account_settings'>('payment');
+  const [intentType, setIntentType] = useState<IntentKind>('payment');
   const [amount, setAmount] = useState('');
   const [destination, setDestination] = useState('');
   const [assetCode, setAssetCode] = useState<'XLM' | 'USDC' | 'BTC' | 'other'>('XLM');
@@ -60,6 +70,9 @@ export default function Submit() {
   const [trustlineLimit, setTrustlineLimit] = useState('');
   const [setting, setSetting] = useState<AccountSettingOption>('home_domain');
   const [settingValue, setSettingValue] = useState('');
+  const [contractId, setContractId] = useState('');
+  const [contractFunction, setContractFunction] = useState('');
+  const [contractArgs, setContractArgs] = useState('');
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -191,6 +204,63 @@ export default function Submit() {
         })
         .catch((e: any) => handleFailure(selectedAgent, e))
         .finally(() => setLoading(false));
+    } else if (intentType === 'contract_call') {
+      const nextErrors: SubmitFieldErrors = {};
+      const trimmedContractId = contractId.trim();
+      const trimmedFunction = contractFunction.trim();
+      if (!trimmedContractId) nextErrors.contractId = 'Contract ID is required';
+      if (!trimmedFunction) nextErrors.contractFunction = 'Function name is required';
+
+      let parsedArgs: unknown[] = [];
+      const trimmedArgs = contractArgs.trim();
+      if (trimmedArgs) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(trimmedArgs);
+        } catch {
+          nextErrors.contractArgs = 'Arguments must be valid JSON (e.g. ["arg1", 42])';
+        }
+        if (!nextErrors.contractArgs) {
+          if (Array.isArray(parsed)) {
+            parsedArgs = parsed;
+          } else {
+            nextErrors.contractArgs = 'Arguments must be a JSON array (e.g. ["arg1", 42])';
+          }
+        }
+      }
+
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors);
+        return;
+      }
+
+      setLoading(true);
+      const intent: ContractCallIntent = {
+        type: 'contract_call',
+        contractId: trimmedContractId,
+        function: trimmedFunction,
+        args: parsedArgs,
+        reason,
+      };
+      const agentId = selectedAgent;
+      const idempotencyKey = getOrCreateIdempotencyKey(agentId, intent);
+      api.submitContractCall(agentId, intent, idempotencyKey)
+        .then((r) => {
+          attemptRef.current = null;
+          const resolvedAgent = r.agentId || agentId;
+          if (NON_SUCCESS_STATUSES.has(r.status)) {
+            setFailure({
+              message: r.error || `Contract call intent ${r.status}`,
+              agentId: resolvedAgent,
+              activityId: r.activityId,
+              policyDecision: r.policyDecision ?? undefined,
+            });
+            return;
+          }
+          setResult({ agentId: resolvedAgent, activityId: r.activityId, approvalId: r.approvalId, status: r.status, intentType: 'contract_call' });
+        })
+        .catch((e: any) => handleFailure(agentId, e))
+        .finally(() => setLoading(false));
     } else {
       const trimmedValue = settingValue.trim();
       if (!trimmedValue) {
@@ -275,6 +345,11 @@ export default function Submit() {
           <span>
             Intent submitted. Activity: {result.activityId}
             {result.approvalId ? `, Approval: ${result.approvalId}` : ''}. Status: {result.status}
+            {result.intentType === 'contract_call' && (
+              <span className="muted" data-testid="contract-call-note">
+                {' '}The intent was recorded; the pipeline does not invoke contracts, so no contract was executed.
+              </span>
+            )}
           </span>
           {result.activityId && (
             <Link
@@ -294,6 +369,7 @@ export default function Submit() {
           <select id="intent-type" value={intentType} onChange={(e) => { setIntentType(e.target.value as any); setFieldErrors({}); }} className="select">
             <option value="payment">Payment</option>
             <option value="trustline">Trustline</option>
+            <option value="contract_call">Contract Call</option>
             <option value="account_settings">Account Settings</option>
           </select>
         </div>
@@ -356,6 +432,37 @@ export default function Submit() {
             <div className="field">
               <label htmlFor="tl-limit">Trustline Limit (optional)</label>
               <input id="tl-limit" type="number" step="0.0000001" min="0" value={trustlineLimit} onChange={(e) => setTrustlineLimit(e.target.value)} placeholder="No limit" className="input" />
+            </div>
+          </>
+        ) : intentType === 'contract_call' ? (
+          <>
+            <div className="field">
+              <label htmlFor="contract-id">Contract ID</label>
+              <input id="contract-id" type="text" value={contractId} onChange={(e) => { setContractId(e.target.value); setFieldErrors((p) => ({ ...p, contractId: undefined })); }} placeholder="C..." className="input" aria-invalid={Boolean(fieldErrors.contractId)} />
+              {fieldErrors.contractId && <div className="field-error error" role="alert" data-testid="contract-id-error">{fieldErrors.contractId}</div>}
+            </div>
+            <div className="field">
+              <label htmlFor="contract-function">Function</label>
+              <input id="contract-function" type="text" value={contractFunction} onChange={(e) => { setContractFunction(e.target.value); setFieldErrors((p) => ({ ...p, contractFunction: undefined })); }} placeholder="e.g. transfer" className="input" aria-invalid={Boolean(fieldErrors.contractFunction)} />
+              {fieldErrors.contractFunction && <div className="field-error error" role="alert" data-testid="contract-function-error">{fieldErrors.contractFunction}</div>}
+            </div>
+            <div className="field">
+              <label htmlFor="contract-args">Arguments (JSON array)</label>
+              <textarea
+                id="contract-args"
+                rows={3}
+                value={contractArgs}
+                onChange={(e) => {
+                  setContractArgs(e.target.value);
+                  setFieldErrors((p) => ({ ...p, contractArgs: undefined }));
+                }}
+                placeholder='e.g. ["arg1", 42]'
+                className="input"
+                aria-describedby="contract-args-hint"
+                aria-invalid={Boolean(fieldErrors.contractArgs)}
+              />
+              <div id="contract-args-hint" className="field-hint">A JSON array of arguments. Leave empty for no arguments. Contract calls are denied by policy by default and are not executed.</div>
+              {fieldErrors.contractArgs && <div className="field-error error" role="alert" data-testid="contract-args-error">{fieldErrors.contractArgs}</div>}
             </div>
           </>
         ) : (

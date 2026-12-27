@@ -456,4 +456,23 @@ describe('intent submission Idempotency-Key header', () => {
     );
     expect(headers.has('Idempotency-Key')).toBe(false);
   });
+
+  it('submitContractCall posts the contract_call intent with Idempotency-Key', async () => {
+    mockFetch(201, { activityId: 'act-cc-1', agentId: 'agent-1', status: 'submitted' });
+    const { api } = await import('../api');
+    const intent = {
+      type: 'contract_call' as const,
+      contractId: 'CABCDEF',
+      function: 'transfer',
+      args: ['a', 1],
+      reason: 'Call contract',
+    };
+    await api.submitContractCall('agent-1', intent, 'idem-cc-1');
+
+    const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0] as [RequestInfo, RequestInit];
+    expect(String(url)).toContain('/agents/agent-1/intents');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual(intent);
+    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('idem-cc-1');
+  });
 });
