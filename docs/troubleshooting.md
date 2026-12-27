@@ -141,7 +141,7 @@ A failed browser request is not automatically a CORS problem. First check that t
   - **Graceful shutdown (Recommended):** Send `SIGTERM` or `SIGINT` to the running server. Graceful shutdown drains in-flight work and executes `PRAGMA wal_checkpoint(TRUNCATE)` before closing connection handles. A `.db` copy taken after clean shutdown contains all committed data.
   - **Copy all SQLite files:** When taking a backup while stopped without a graceful shutdown, always copy `<DATABASE_PATH>`, `<DATABASE_PATH>-wal`, and `<DATABASE_PATH>-shm` together.
   - **Online checkpoint:** If taking a snapshot while the server is running, execute `PRAGMA wal_checkpoint(TRUNCATE)` prior to copying the `.db` file.
-  - **Further reading:** [SQLite WAL mode and backup procedure](api.md#sqlite-wal-mode-and-backup-procedure).
+  - **Further reading:** [SQLite WAL mode and backup procedure](api.md#sqlite-wal-mode-and-backup-procedure). For complete backup, restore, upgrade, and rollback procedures with exact commands, see the [operator runbook](operations.md).
 
 ## Source mapping
 

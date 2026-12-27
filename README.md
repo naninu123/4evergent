@@ -20,6 +20,7 @@ An open-source framework for deploying AI agents that execute on-chain actions t
 8. [Adding a new agent capability](#adding-a-new-agent-capability)
 9. [Roadmap](#roadmap)
 10. [HTTP API reference and OpenAPI document](docs/api.md#openapi-document)
+11. [Operator runbook — backup, restore, upgrade, rollback](docs/operations.md)
 
 ---
 
